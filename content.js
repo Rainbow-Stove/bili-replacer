@@ -28,10 +28,22 @@
     origAlt: 'data-ber-orig-alt',
     origTitle: 'data-ber-orig-title',
     origHash: 'data-ber-orig-hash',
+    origStyle: 'data-ber-orig-style',
     replaced: 'data-ber-replaced',
     targetHash: 'data-ber-target-hash',
+    textSpan: 'data-ber-text-span',
   };
-  const ORIG_ATTRS = [ATTR.origSrc, ATTR.origAlt, ATTR.origTitle, ATTR.origHash, ATTR.replaced, ATTR.targetHash];
+  const ORIG_ATTRS = [
+    ATTR.origSrc,
+    ATTR.origAlt,
+    ATTR.origTitle,
+    ATTR.origHash,
+    ATTR.origStyle,
+    ATTR.replaced,
+    ATTR.targetHash,
+    ATTR.textSpan,
+  ];
+  const TEXT_SPAN_CLASS = 'ber-text-emote';
 
   let state = core.normalizeState(null);
   let ruleIndex = core.buildRuleIndex(state.rules);
@@ -39,6 +51,7 @@
   let disposed = false;
   let scanTimer = 0;
   let tickTimer = 0;
+  let textSpanSeq = 0;
   let lastImgs = new Set();
 
   const observedTargets = new WeakSet();
@@ -136,10 +149,72 @@
     return froms[0].text + ' 等 ' + froms.length + ' 个';
   }
 
+  function nextTextToken() {
+    textSpanSeq += 1;
+    return 't' + textSpanSeq.toString(36) + '_' + Math.random().toString(36).slice(2, 6);
+  }
+
+  function findTextSpan(img, token) {
+    if (!token) return null;
+    const parent = img.parentNode;
+    if (!parent || typeof parent.querySelector !== 'function') return null;
+    try {
+      return parent.querySelector('span.' + TEXT_SPAN_CLASS + '[' + ATTR.textSpan + '="' + token + '"]');
+    } catch (_) {
+      return null;
+    }
+  }
+
+  function deactivateTextSpan(img) {
+    const token = img.getAttribute(ATTR.textSpan);
+    if (!token) return;
+    const span = findTextSpan(img, token);
+    if (span) span.remove();
+    if (img.hasAttribute(ATTR.origStyle)) {
+      img.setAttribute('style', img.getAttribute(ATTR.origStyle) || '');
+    } else if (img.hasAttribute('style')) {
+      img.removeAttribute('style');
+    }
+    img.removeAttribute(ATTR.origStyle);
+    img.removeAttribute(ATTR.textSpan);
+  }
+
+  function ensureTextSpan(img, rule, title) {
+    let token = img.getAttribute(ATTR.textSpan);
+    if (!token) {
+      if (!img.parentNode) return null;
+      token = nextTextToken();
+      img.setAttribute(ATTR.textSpan, token);
+      if (img.hasAttribute('style')) img.setAttribute(ATTR.origStyle, img.getAttribute('style') || '');
+      else img.removeAttribute(ATTR.origStyle);
+      img.style.display = 'none';
+    }
+    let span = findTextSpan(img, token);
+    if (!span) {
+      if (!img.parentNode) return null;
+      span = document.createElement('span');
+      span.className = TEXT_SPAN_CLASS;
+      span.setAttribute(ATTR.textSpan, token);
+      img.parentNode.insertBefore(span, img.nextSibling);
+    }
+    if (span.textContent !== rule.to.text) span.textContent = rule.to.text;
+    if (span.getAttribute('title') !== title) span.setAttribute('title', title);
+    return span;
+  }
+
   function setReplacement(img, rule) {
-    const targetSrc = targetSrcFor(rule.to);
     const title = '已替换：' + fromSummary(rule) + ' → ' + rule.to.text;
-    setAttrIfChanged(img, 'src', targetSrc);
+    if (core.isTextEmote(rule.to)) {
+      const span = ensureTextSpan(img, rule, title);
+      if (!span) return;
+      setAttrIfChanged(img, 'alt', rule.to.text);
+      setAttrIfChanged(img, 'title', title);
+      setAttrIfChanged(img, ATTR.replaced, String(rule.id));
+      setAttrIfChanged(img, ATTR.targetHash, rule.to.hash);
+      return;
+    }
+    deactivateTextSpan(img);
+    setAttrIfChanged(img, 'src', targetSrcFor(rule.to));
     setAttrIfChanged(img, 'alt', rule.to.text);
     setAttrIfChanged(img, 'title', title);
     setAttrIfChanged(img, ATTR.replaced, String(rule.id));
@@ -147,6 +222,7 @@
   }
 
   function restoreImage(img) {
+    deactivateTextSpan(img);
     const origSrc = img.getAttribute(ATTR.origSrc);
     if (origSrc) setAttrIfChanged(img, 'src', origSrc);
 

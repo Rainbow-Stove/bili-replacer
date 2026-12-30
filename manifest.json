@@ -2,8 +2,8 @@
   "manifest_version": 3,
   "name": "B站评论区表情替换",
   "short_name": "B站表情替换",
-  "version": "1.0.0",
-  "description": "检测哔哩哔哩视频评论区的自带表情，并按你的规则把指定表情实时替换成其他自带表情。",
+  "version": "1.1.0",
+  "description": "检测哔哩哔哩视频评论区的自带表情，并按你的规则把指定表情实时替换成其他自带表情或括号文字。",
   "permissions": ["storage", "activeTab", "scripting"],
   "host_permissions": ["https://api.bilibili.com/*", "https://www.bilibili.com/*"],
   "background": {

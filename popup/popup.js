@@ -48,11 +48,14 @@
     plus: '<svg class="slot-plus" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>',
   };
 
+  const textEmotes = (core.TEXT_EMOTES || []).map((emote) => Object.assign({}, emote, { isCore: false }));
+
   const state = {
     enabled: true,
     rules: [],
     emotes: [],
-    emoteByHash: new Map(),
+    textEmotes: textEmotes,
+    emoteByHash: new Map(textEmotes.map((emote) => [emote.hash, emote])),
     emoteByAlt: new Map(),
     libraryLoaded: false,
     libraryLoading: false,
@@ -122,13 +125,16 @@
   }
 
   function emoteSelection(emote) {
-    return {
+    const key = String(emote.hash || '').toLowerCase();
+    const selection = {
       id: emote.id,
-      hash: String(emote.hash || '').toLowerCase(),
+      hash: key,
       text: emote.text,
       alias: emote.alias || core.cleanText(emote.text),
-      url: emote.url,
+      url: emote.url || '',
     };
+    if (core.isTextEmote(emote) || core.isTextEmote({ hash: key })) selection.kind = 'text';
+    return selection;
   }
 
   function formatDateTime(ts) {
@@ -316,7 +322,7 @@
       }
     }
     state.emotes = flat;
-    state.emoteByHash = new Map(flat.map((emote) => [emote.hash, emote]));
+    state.emoteByHash = new Map(flat.concat(state.textEmotes).map((emote) => [emote.hash, emote]));
     state.emoteByAlt = new Map();
     for (const emote of flat) {
       const key = core.altKey(emote.text);
@@ -365,9 +371,10 @@
       els.libraryInfo.title = state.libraryError ? '请检查网络后重新打开插件' : '';
       return;
     }
-    const count = state.emotes.length;
+    const count = state.emotes.length + state.textEmotes.length;
     let text = '表情库 · ' + count + ' 个';
-    let tip = '来源：B 站评论区自带表情';
+    let tip =
+      '来源：B 站评论区自带表情 ' + state.emotes.length + ' 个 + 括号文字 ' + state.textEmotes.length + ' 个';
     if (state.librarySource === 'live') {
       tip += '（刚刚从 B 站更新）';
     } else if (state.librarySource === 'cache') {
@@ -407,7 +414,7 @@
   }
 
   function countForEmote(emote) {
-    if (!emote) return 0;
+    if (!emote || core.isTextEmote(emote)) return 0;
     const stats = state.page.kind === 'connected' ? state.page.stats : null;
     if (!stats || !stats.counts) return 0;
     const hash = String(emote.hash || '').toLowerCase();
@@ -700,8 +707,12 @@
   function buildRuleEmote(emote, kind, roleLabel) {
     const wrap = el('div', 'rule-emote rule-emote--' + kind);
     const thumb = el('span', 'rule-thumb');
-    const src = emoteThumb(emote, core.GRID_SUFFIX);
-    if (src) thumb.appendChild(makeImg(src, ''));
+    if (core.isTextEmote(emote)) {
+      thumb.appendChild(el('span', 'rule-text-glyph', '（）'));
+    } else {
+      const src = emoteThumb(emote, core.GRID_SUFFIX);
+      if (src) thumb.appendChild(makeImg(src, ''));
+    }
     wrap.appendChild(thumb);
 
     const info = el('span', 'rule-emote-info');
@@ -906,7 +917,12 @@
   function renderChips() {
     const box = els.groupChips;
     box.textContent = '';
-    const counts = { all: state.emotes.length, core: 0, collab: 0 };
+    const counts = {
+      all: state.emotes.length + state.textEmotes.length,
+      core: 0,
+      collab: 0,
+      text: state.textEmotes.length,
+    };
     for (const emote of state.emotes) {
       if (emote.isCore) counts.core += 1;
       else counts.collab += 1;
@@ -915,6 +931,7 @@
       { key: 'all', label: '全部' },
       { key: 'core', label: '小黄脸' },
       { key: 'collab', label: '联动' },
+      { key: 'text', label: '文字' },
     ];
     for (const def of defs) {
       const btn = document.createElement('button');
@@ -940,9 +957,13 @@
 
   function filteredEmotes() {
     const tokens = picker.query.trim().toLowerCase().split(/\s+/).filter(Boolean);
-    const matched = state.emotes.filter((emote) => {
+    let source;
+    if (picker.group === 'text') source = state.textEmotes;
+    else if (picker.group === 'all') source = state.emotes.concat(state.textEmotes);
+    else source = state.emotes;
+    const matched = source.filter((emote) => {
       if (picker.group === 'core' && !emote.isCore) return false;
-      if (picker.group === 'collab' && emote.isCore) return false;
+      if (picker.group === 'collab' && (emote.isCore || core.isTextEmote(emote))) return false;
       if (!tokens.length) return true;
       const haystack = (core.cleanText(emote.text) + ' ' + emote.text + ' ' + emote.alias).toLowerCase();
       return tokens.every((token) => haystack.includes(token));
@@ -954,6 +975,7 @@
   }
 
   function tileTitle(emote) {
+    if (core.isTextEmote(emote)) return emote.text;
     const clean = core.cleanText(emote.text);
     if (emote.alias && emote.alias.toLowerCase() !== clean.toLowerCase()) {
       return emote.text + '（' + emote.alias + '）';
@@ -964,8 +986,12 @@
   function updateTileBadges(tile, emote) {
     const isFrom = picker.froms.some((item) => item.hash === emote.hash);
     const isTo = !!(picker.to && picker.to.hash === emote.hash);
+    const locked = core.isTextEmote(emote) && picker.activeSlot === 'from' && !isTo;
     tile.classList.toggle('is-from', isFrom);
     tile.classList.toggle('is-to', isTo);
+    tile.classList.toggle('is-locked', locked);
+    if (locked) tile.setAttribute('aria-disabled', 'true');
+    else tile.removeAttribute('aria-disabled');
     tile.setAttribute('aria-selected', isFrom || isTo ? 'true' : 'false');
 
     const role = tile.querySelector('.tile-role');
@@ -1009,8 +1035,13 @@
     tile.setAttribute('aria-selected', 'false');
     tile.title = tileTitle(emote);
 
-    const src = emoteThumb(emote, core.GRID_SUFFIX);
-    if (src) tile.appendChild(makeImg(src, ''));
+    if (core.isTextEmote(emote)) {
+      tile.classList.add('is-text');
+      tile.appendChild(el('span', 'tile-text', emote.text));
+    } else {
+      const src = emoteThumb(emote, core.GRID_SUFFIX);
+      if (src) tile.appendChild(makeImg(src, ''));
+    }
 
     tile.appendChild(el('span', 'tile-label', core.cleanText(emote.text)));
     const role = el('span', 'tile-role');
@@ -1074,8 +1105,12 @@
   function renderSlot(slotEl, thumbEl, nameEl, emote, placeholder) {
     thumbEl.textContent = '';
     if (emote) {
-      const src = emoteThumb(emote, core.GRID_SUFFIX);
-      if (src) thumbEl.appendChild(makeImg(src, ''));
+      if (core.isTextEmote(emote)) {
+        thumbEl.appendChild(el('span', 'slot-text-glyph', '（）'));
+      } else {
+        const src = emoteThumb(emote, core.GRID_SUFFIX);
+        if (src) thumbEl.appendChild(makeImg(src, ''));
+      }
       nameEl.textContent = core.cleanText(emote.text);
       slotEl.classList.add('is-filled');
       slotEl.title = emote.text;
@@ -1130,6 +1165,7 @@
   function setActiveSlot(slot) {
     picker.activeSlot = slot === 'to' ? 'to' : 'from';
     updateSlotUI();
+    updateTileSelections();
     updatePickControls();
   }
 
@@ -1199,7 +1235,9 @@
   function selectableFilteredEmotes() {
     if (!state.libraryLoaded) return [];
     const toHash = picker.to ? picker.to.hash : '';
-    return filteredEmotes().filter((emote) => emote.hash !== toHash);
+    return filteredEmotes().filter(
+      (emote) => !core.isTextEmote(emote) && emote.hash !== toHash
+    );
   }
 
   function updateSelectAllButton() {
@@ -1247,6 +1285,10 @@
   function selectEmote(emote) {
     const selected = emoteSelection(emote);
     if (picker.activeSlot === 'from') {
+      if (core.isTextEmote(emote)) {
+        showToast('「' + emote.text + '」只能作为替换为');
+        return;
+      }
       if (picker.to && picker.to.hash === selected.hash) {
         showToast('「' + core.cleanText(selected.text) + '」已设为替换为');
         return;

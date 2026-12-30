@@ -1,0 +1,41 @@
+{
+  "manifest_version": 3,
+  "name": "B站评论区表情替换",
+  "short_name": "B站表情替换",
+  "version": "1.0.0",
+  "description": "检测哔哩哔哩视频评论区的自带表情，并按你的规则把指定表情实时替换成其他自带表情。",
+  "permissions": ["storage", "activeTab", "scripting"],
+  "host_permissions": ["https://api.bilibili.com/*", "https://www.bilibili.com/*"],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "action": {
+    "default_title": "B站表情替换",
+    "default_popup": "popup/popup.html",
+    "default_icon": {
+      "16": "icons/icon16.png",
+      "32": "icons/icon32.png",
+      "48": "icons/icon48.png",
+      "128": "icons/icon128.png"
+    }
+  },
+  "icons": {
+    "16": "icons/icon16.png",
+    "32": "icons/icon32.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://www.bilibili.com/video/*",
+        "https://www.bilibili.com/bangumi/play/*",
+        "https://www.bilibili.com/list/*",
+        "https://www.bilibili.com/festival/*"
+      ],
+      "js": ["lib/emote-core.js", "content.js"],
+      "run_at": "document_start",
+      "all_frames": false
+    }
+  ]
+}
